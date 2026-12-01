@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: python -m ruff check .
+      - name: Tests
+        run: python -m pytest -q
+
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Syntax-check extension scripts
+        run: |
+          cd extension
+          for f in *.js; do node --check "$f"; done
+          node -e "JSON.parse(require('fs').readFileSync('manifest.json')); console.log('manifest.json OK')"
+      - name: Validate manifest keys
+        run: |
+          node -e "
+            const m = require('./extension/manifest.json');
+            if (m.manifest_version !== 3) throw new Error('must be MV3');
+            for (const p of ['tabCapture', 'offscreen', 'storage', 'scripting']) {
+              if (!m.permissions.includes(p)) throw new Error('missing permission ' + p);
+            }
+            console.log('manifest validation OK');
+          "

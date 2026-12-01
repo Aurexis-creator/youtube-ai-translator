@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8" />
+  <title>YouTube AI Translator</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="popup-header">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <h1>YouTube AI Translator</h1>
+    </div>
+    <div id="conn-status" class="status status-idle">Idle</div>
+  </header>
+
+  <main>
+    <section class="controls">
+      <button id="start-btn" class="btn btn-primary">Start Translation</button>
+      <button id="stop-btn" class="btn btn-danger" disabled>Stop</button>
+    </section>
+
+    <section id="error-box" class="error-box" hidden></section>
+
+    <details class="panel" open>
+      <summary>Languages &amp; Providers</summary>
+      <div class="field-grid">
+        <label for="mode">Mode</label>
+        <select id="mode">
+          <option value="captions" selected>Captions (fast, recommended)</option>
+          <option value="audio">Live audio (AI transcription)</option>
+        </select>
+
+        <label for="wait-full">Wait for full translation, then play</label>
+        <input id="wait-full" type="checkbox" checked />
+
+        <label for="source-language">Source Language</label>
+        <select id="source-language">
+          <option value="en" selected>English</option>
+          <option value="es">Spanish</option>
+          <option value="fr">French</option>
+          <option value="de">German</option>
+          <option value="ar">Arabic</option>
+        </select>
+
+        <label for="target-language">Target Language</label>
+        <select id="target-language">
+          <option value="fa" selected>Persian (Farsi)</option>
+        </select>
+
+        <label for="transcription-provider">Transcription Provider</label>
+        <select id="transcription-provider">
+          <option value="airouter" selected>9Router (local)</option>
+          <option value="custom">Custom (HTTP)</option>
+        </select>
+
+        <label for="translation-provider">Translation Provider</label>
+        <select id="translation-provider">
+          <option value="airouter" selected>9Router (local)</option>
+          <option value="custom">Custom (HTTP)</option>
+        </select>
+      </div>
+    </details>
+
+    <details class="panel">
+      <summary>Subtitle Settings</summary>
+      <div class="field-grid">
+        <label for="font-size">Font Size: <span id="font-size-value">20</span>px</label>
+        <input id="font-size" type="range" min="12" max="40" step="1" value="20" />
+
+        <label for="position">Subtitle Position</label>
+        <select id="position">
+          <option value="bottom" selected>Bottom</option>
+          <option value="top">Top</option>
+        </select>
+
+        <label for="show-original">Show original English line</label>
+        <input id="show-original" type="checkbox" />
+      </div>
+    </details>
+
+    <details class="panel">
+      <summary>API Configuration</summary>
+      <div class="field-grid">
+        <label for="backend-url">Backend URL</label>
+        <input id="backend-url" type="text" value="ws://localhost:8765/ws" spellcheck="false" />
+
+        <label for="demo-mode">Demo mode (no API key)</label>
+        <input id="demo-mode" type="checkbox" />
+
+        <div class="hint" style="grid-column: 1 / -1;">
+          API keys are <b>never</b> stored in this extension. Set
+          <code>AIROUTER_API_KEY</code> and <code>AIROUTER_COMBO</code> in
+          the backend <code>.env</code> file — the extension only talks to your
+          local backend.
+        </div>
+        <button id="test-conn" class="btn btn-ghost" style="grid-column: 1 / -1;">Test backend connection</button>
+        <div id="test-result" class="hint" style="grid-column: 1 / -1;"></div>
+      </div>
+    </details>
+
+    <footer class="popup-footer">
+      <span id="session-info">—</span>
+      <a href="https://github.com/youtube-ai-translator/youtube-ai-translator" target="_blank" rel="noreferrer">Docs</a>
+    </footer>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>
