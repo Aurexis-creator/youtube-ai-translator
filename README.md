@@ -1,10 +1,15 @@
 # YouTube AI Translator
 
-Real-time, AI-powered Persian subtitles for YouTube videos — as an open-source Chrome extension plus a local Python backend.
+Persian subtitles for YouTube videos, produced by an AI model — a Chrome extension plus a small Python backend that runs on **your own machine**.
 
-The extension captures the audio of the YouTube tab **after you explicitly click Start**, streams it to a backend running on **your own machine**, transcribes the spoken English and translates it into natural Persian through your local 9Router, and renders the subtitles **directly inside the YouTube player**.
+**How it works (default "Captions" mode):**
 
-It does **not** depend on YouTube's existing captions or automatic captions: the transcription pipeline works on the video's actual audio.
+1. You open a YouTube video and click **Start Translation**.
+2. The extension reads the video's captions from inside the YouTube page itself (so it works even where a server would be blocked by YouTube).
+3. The local backend translates the whole transcript, in batches, with an AI model of your choice.
+4. Subtitles are drawn inside the YouTube player, synced to the video clock. Optionally the video waits until the translation is finished (with progress and an ETA), then starts playing.
+
+It works with **any OpenAI-compatible API**: Google AI Studio (Gemini), Groq, OpenRouter, a local 9Router, and so on. You bring your own key.
 
 ![license](https://img.shields.io/badge/license-MIT-blue) ![python](https://img.shields.io/badge/python-3.10%2B-blue) ![chrome](https://img.shields.io/badge/chrome-manifest%20V3-orange)
 
@@ -12,16 +17,15 @@ It does **not** depend on YouTube's existing captions or automatic captions: the
 
 ## Features
 
-- Near real-time English → Persian subtitles over the YouTube player
-- Custom audio pipeline (tab capture → streaming chunks → transcription → translation) — independent from YouTube's caption system
-- Modular, provider-independent architecture: transcription and translation are replaceable interfaces (9Router is the built-in provider; a custom HTTP provider is also supported)
-- Contextual translation: a rolling window of previous sentences is sent to the model — technical terms stay consistent, never word-for-word
-- Handles pause, resume, seeking forward/backward, playback speed changes, fullscreen and theater mode, and YouTube SPA navigation
-- Provisional vs. finalized segments: long sentences start appearing before they are fully spoken and are replaced by the finalized version
-- Duplicate prevention: overlap trimming + per-segment IDs guarantee no sentence is translated or shown twice
-- Configurable subtitles: font size, position, Persian-only or bilingual display
-- Demo mode: scripted Persian subtitles with **no API key**, for testing the overlay end-to-end
-- Local-first: no account, no central server, no subscription. API keys stay in your local backend `.env`, never in the browser
+- Whole-video translation of YouTube captions, with live progress and ETA
+- Option to wait for the full translation, then auto-play
+- Translation starts at the current playhead, so seeking ahead still works
+- Numbered-line batches: a dropped or merged line is detected and only that line is re-requested
+- Quota-aware: on a rate limit (429) the backend waits as long as the provider says instead of retrying blindly; a used-up daily quota stops with a clear message
+- Persian-only or bilingual subtitles; font size and position settings
+- Demo mode: scripted subtitles with no API key, to test the overlay
+- Optional live-audio mode (tab audio → transcription → translation) for videos without captions; it needs a model that accepts audio
+- Local-first: no account, no central server. Your API key stays in the backend `.env`, never in the browser
 
 ## Repository layout
 
@@ -29,12 +33,11 @@ It does **not** depend on YouTube's existing captions or automatic captions: the
 youtube-ai-translator/
 ├── extension/          Chrome extension (Manifest V3)
 ├── backend/            FastAPI app: WebSocket server, sessions, demo mode
-├── core/               Provider-independent engine: audio, pipeline, context, subtitles
-├── providers/          AI provider implementations (airouter, custom)
-├── tests/              Pytest suite (73 tests: pipeline, protocol, websocket, providers...)
+├── core/               Engine: caption batching, translator, audio pipeline
+├── providers/          AI providers (OpenAI-compatible "airouter", custom HTTP)
+├── tests/              Pytest suite
 ├── docs/               Architecture, wire protocol, provider guide, troubleshooting
-├── .github/            CI workflow + issue templates
-├── .env.example        Configuration template
+├── .env.example        Configuration template (start here)
 └── requirements*.txt   Python dependencies
 ```
 
@@ -52,85 +55,105 @@ pip install -r requirements.txt
 cp .env.example .env                                  # Windows: copy .env.example .env
 ```
 
-Edit `.env` and configure **9Router** (a local OpenAI-compatible router at `http://localhost:20128/v1`): create an API key in its dashboard, then:
+### 2. Choose an AI model and edit `.env`
 
+Open `.env` and fill in **three lines**. The variable names start with `AIROUTER_` for historical reasons; they work with any OpenAI-compatible service.
+
+```dotenv
+AIROUTER_BASE_URL=<API address of your provider>
+AIROUTER_API_KEY=<your API key>
+AIROUTER_COMBO=<model name>
 ```
-AIROUTER_API_KEY=your_9router_key_here
-AIROUTER_COMBO=your_combo_or_model_id
-```
 
-`AIROUTER_COMBO` accepts a combo name from the 9Router dashboard (models are tried in order with automatic fallback)  or a single model id as shown in the dashboard.
+| Provider | `AIROUTER_BASE_URL` | `AIROUTER_API_KEY` | `AIROUTER_COMBO` (model name) |
+| --- | --- | --- | --- |
+| Google AI Studio (Gemini) | `https://generativelanguage.googleapis.com/v1beta/openai` | key from <https://aistudio.google.com> | exact model id from AI Studio → *Get code* (`model="..."`) |
+| Groq | `https://api.groq.com/openai/v1` | key from the Groq console | model id from Groq's model list |
+| OpenRouter | `https://openrouter.ai/api/v1` | key from OpenRouter | model id (free ones end in `:free`) |
+| 9Router (local) | `http://localhost:20128/v1` | dashboard → API Keys | combo name or `provider/model` |
 
-Start the backend:
+Notes:
+
+- **Do not guess the model name.** Copy it exactly from the provider; a wrong name gives `404 model not found`. Model names change over time.
+- Free tiers have small quotas. Gemini on the free tier worked in testing with this project; the other rows use the standard OpenAI-compatible addresses but were not tried here. Check each provider's current limits yourself.
+- Never paste your key into a chat, an issue or a screenshot. If you did, revoke it and create a new one.
+
+### 3. Start the backend
 
 ```bash
 uvicorn backend.main:app --host 127.0.0.1 --port 8765
 ```
 
-Verify it is alive: <http://127.0.0.1:8765/api/health>
+Check the first log line: it prints the API address that is really in use. Health check: <http://127.0.0.1:8765/api/health>
 
 > The backend listens on `127.0.0.1` only. It never needs to be exposed to the internet.
 
-### 2. Chrome extension
+### 4. Chrome extension
 
 1. Open `chrome://extensions`
 2. Enable **Developer mode** (top right)
 3. Click **Load unpacked** and select the `extension/` folder
 4. Pin "YouTube AI Translator" to the toolbar
+5. After updating the files later, click **Reload** on the extension and refresh the YouTube tab
 
-### 3. Use it
+### 5. Use it
 
-1. Open any YouTube video
-2. Click the extension icon → **Start Translation**
-3. Subtitles appear over the player a few seconds after speech starts
-4. Click **Stop** to end the session
+1. Open a YouTube video (one tab is enough)
+2. Click the extension icon → keep the mode on **Captions** → **Start Translation**
+3. A progress bar shows how much is translated. With "wait for full translation" enabled, the video starts by itself when done
+4. Click **Stop** to end
 
-Tip: enable **Demo mode** in the popup (API Configuration section) to see scripted Persian subtitles without any API key or backend AI calls — useful to verify the overlay, sync and settings first.
+Tip: enable **Demo mode** in the popup to test the overlay without any key.
 
 ## Configuration
 
-All backend configuration lives in `.env` (see [`.env.example`](.env.example) for every variable):
+Everything lives in `.env`; [`.env.example`](.env.example) documents every variable. The ones you will actually touch:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `AIROUTER_BASE_URL` | `http://localhost:20128/v1` | 9Router OpenAI-compatible endpoint |
-| `AIROUTER_API_KEY` | — | 9Router API key (created in the 9Router dashboard) |
-| `AIROUTER_COMBO` | — | Combo name or model id used for transcription + translation |
-| `AIROUTER_TRANSCRIPTION_MODEL` / `AIROUTER_TRANSLATION_MODEL` | — | Optional per-stage override of the combo |
-| `AIROUTER_TRANSCRIPTION_MODE` | `chat` | `chat` (OpenAI `input_audio`) or `transcriptions` (Whisper-style endpoint) |
-| `SOURCE_LANGUAGE` / `TARGET_LANGUAGE` | `en` / `fa` | Default languages; the popup can override per session |
-| `MAX_WINDOW_SECONDS` | `10` | Max audio window before a provisional segment is emitted |
-| `SILENCE_SECONDS` | `0.7` | Trailing silence that finalizes a sentence |
-| `OVERLAP_SECONDS` | `1` | Audio overlap kept across provisional segments |
-| `CONTEXT_WINDOW` | `6` | Previous sentences sent to the translator |
-| `TRANSLATION_PROMPT` | built-in | Override the technical-translation system prompt |
-| `GLOSSARY` | `Docker,Kubernetes,...` | Terms that must be translated consistently |
-| `CUSTOM_TRANSLATION_URL` / `CUSTOM_TRANSCRIPTION_URL` | — | Plug in any HTTP service |
+| `AIROUTER_BASE_URL` | Gemini endpoint in the template | OpenAI-compatible API address |
+| `AIROUTER_API_KEY` | — | Your API key |
+| `AIROUTER_COMBO` | — | Model name used for translation |
+| `AIROUTER_TRANSLATION_MODEL` | — | Optional: a different model just for translation |
+| `TRANSCRIPT_BATCH_SIZE` | `12` (template: `30`) | Subtitle lines per request. Bigger = fewer requests |
+| `TRANSCRIPT_CONCURRENCY` | `4` (template: `2`) | Requests in flight at once. Lower it to `1` if you see 429 |
+| `PROVIDER_MAX_RETRIES` | `3` | Retries for network/server errors (not for 429) |
+| `GLOSSARY` | `Docker,Kubernetes,...` | Terms kept consistent / untranslated |
+| `SOURCE_LANGUAGE` / `TARGET_LANGUAGE` | `en` / `fa` | Default languages (the popup can override) |
+| `CUSTOM_TRANSLATION_URL` / `CUSTOM_TRANSCRIPTION_URL` | — | Plug in your own HTTP service |
 
-> **Note:** transcription sends real audio through the selected provider. With 9Router this only works when the model behind the combo accepts audio input ; text-only models will reject audio. In **Captions** mode (the default) no audio is sent at all: only text is translated, so any text model works.
+The `MAX_WINDOW_SECONDS`, `SILENCE_SECONDS`, `OVERLAP_SECONDS`, `CONTEXT_WINDOW` and related settings only matter for the optional live-audio mode.
 
-Extension settings (backend URL, providers, subtitle size/position, bilingual display, demo mode) are stored in `chrome.storage.local` and editable in the popup.
+Extension settings (backend URL, mode, wait-for-full, subtitle size/position, bilingual display, demo mode) are stored in `chrome.storage.local` and edited in the popup.
+
+## Troubleshooting (most common)
+
+| Symptom | Likely cause and fix |
+| --- | --- |
+| Startup log shows an address you did not put in `.env` | A variable set in the terminal or Windows overrides `.env`. Clear it: `Remove-Item Env:AIROUTER_BASE_URL, Env:AIROUTER_API_KEY, Env:AIROUTER_COMBO` (PowerShell) and restart |
+| `404` / `model not found` | Wrong model name. Copy the exact id from the provider |
+| `401` / `403` | Wrong or revoked key |
+| `429 Too Many Requests` / "quota exceeded" | Rate limit of the free tier. Set `TRANSCRIPT_CONCURRENCY=1`; the backend already waits as long as the provider asks. If the message says "daily", the quota is used up for today |
+| Stuck on "Connecting…" | The backend is not running, or the popup's backend URL is wrong. Check the health URL above |
+| Translation finished but no subtitles | Reload the extension, refresh the YouTube tab and start again |
+| A line stays in English / the log shows `repairing N of M lines` | Normal: the model skipped a line and only that line is re-requested |
+| `no-captions` | The video has no captions, or the page could not read them. Try another video, or use the live-audio mode with an audio-capable model |
+
+More in [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md).
 
 ## Architecture at a glance
 
 ```
 YouTube tab
-   │  (tab audio, after explicit user click)
-   ▼
-[Chrome extension]                      [Local backend — FastAPI]
- offscreen document                      /ws  (WebSocket)
- ├─ tabCapture stream id                 ├─ Session manager
- ├─ AudioWorklet → 16 kHz PCM chunks ──▶ ├─ Segmenter (silence + window rules)
- │                                        ├─ TranscriptionProvider  (9Router)
- │                                        ├─ Context manager (rolling window)
- │                                        ├─ TranslationProvider    (9Router)
- ◀── subtitle events (JSON) ────────────  └─ Ordering + duplicate guards
- │
- └─ content script: subtitle overlay
-    inside the YouTube player (RTL)
+ └─ content script ── reads captions from the page ──┐
+                                                      ▼
+[Chrome extension] ◀── subtitle events ──── [Local backend — FastAPI, /ws]
+ ├─ popup / background / offscreen            ├─ caption batching (numbered lines)
+ └─ overlay inside the YouTube player         ├─ translator: parallel batches, repair, quota waits
+                                              └─ OpenAI-compatible API (your key, your model)
 ```
 
-Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), the wire protocol in [`docs/PROTOCOL.md`](docs/PROTOCOL.md).
+Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); the wire protocol in [`docs/PROTOCOL.md`](docs/PROTOCOL.md). (Parts of the architecture document describe the live-audio mode.)
 
 ## Testing
 
@@ -139,28 +162,27 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-The suite covers audio buffering/segmentation, overlap trimming, context management, subtitle ordering and duplicate prevention, timestamp handling, provider switching/retries, the WebSocket protocol and the demo pipeline — all with deterministic fakes, no network or API key needed.
-
-Manual testing checklist (real videos): programming tutorials, cybersecurity content, fast speech, multiple speakers, long videos — see `docs/TROUBLESHOOTING.md`.
+The tests use deterministic fakes: no network and no API key are needed.
 
 ## Known limitations
 
-- Latency is bounded by the segmenter window: short sentences appear within ~1–2 s after speech, long sentences are shown provisionally while still being spoken
-- At extreme playback speeds (2x+) transcription accuracy can degrade; the audio is captured as played
-- Audio captured while disconnected from the backend is buffered for ~10 s, then dropped
-- Chrome only (Manifest V3 `tabCapture`); other browsers would need porting
-- Persian rendering uses system fonts (Vazirmatn if installed, otherwise Tahoma); bundling a full Persian font is a possible improvement
+- Quality depends on the model you choose; free models are less fluent and may skip or merge lines (the repair step handles most of it)
+- Free API tiers have request and daily limits; a long video can exhaust them
+- Captions mode needs the video to have captions (manual or automatic). The live-audio mode needs a model that accepts audio and is less polished
+- The in-page caption reading relies on YouTube's internal endpoints, which can change
+- Chrome only (Manifest V3)
+- Persian rendering uses system fonts (Vazirmatn if installed, otherwise Tahoma)
 
 ## Privacy & security
 
-- Audio leaves your computer **only** to the AI provider configured in your `.env` (9Router, i.e. whichever models you configured there) and only while a session is running
-- API keys live exclusively in the backend `.env`; the extension never sees them, and they are never logged
+- Caption text (and, in live-audio mode, audio) is sent **only** to the API address you configured in `.env`
+- API keys live only in the backend `.env`; the extension never sees them and they are never logged
 - No telemetry, no accounts, no central servers
-- See [`SECURITY.md`](SECURITY.md) and the permission explanations in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- See [`SECURITY.md`](SECURITY.md) and the permission notes in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 
 ## Contributing
 
-Contributions are welcome — new providers, latency improvements, better prompts, UI polish, tests. Start with [`CONTRIBUTING.md`](CONTRIBUTING.md) and the provider guide in [`docs/PROVIDERS.md`](docs/PROVIDERS.md).
+Contributions are welcome — providers, prompts, quality and latency improvements, UI polish, tests. Start with [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/PROVIDERS.md`](docs/PROVIDERS.md).
 
 ## License
 
