@@ -4,6 +4,14 @@ Persian subtitles for YouTube videos, produced by an AI model — a Chrome exten
 
 **How it works (default "Captions" mode):**
 
+> **Tip: run the project behind a US IP address.**
+> Some AI services (for example Google AI Studio / Gemini) are not available in
+> every country, and YouTube may also behave differently by region. If you get
+> "location not supported" or similar errors, or requests fail unexpectedly,
+> connect through a VPN with a US IP address and restart the backend and the
+> browser. Use a system-wide VPN so both Chrome and the Python backend go
+> through it.
+
 1. You open a YouTube video and click **Start Translation**.
 2. The extension reads the video's captions from inside the YouTube page itself (so it works even where a server would be blocked by YouTube).
 3. The local backend translates the whole transcript, in batches, with an AI model of your choice.
