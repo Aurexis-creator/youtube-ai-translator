@@ -102,6 +102,10 @@ class Settings:
     transcript_batch_size: int = 12
     transcript_concurrency: int = 4
 
+    # saved translations (one JSON file per video + language)
+    cache_enabled: bool = True
+    cache_dir: str = "cache"
+
     # translation prompt
     translation_prompt: str = ""
     glossary: str = ""
@@ -147,6 +151,8 @@ def get_settings() -> Settings:
         context_window=_int("CONTEXT_WINDOW", 6),
         transcript_batch_size=_int("TRANSCRIPT_BATCH_SIZE", 12),
         transcript_concurrency=_int("TRANSCRIPT_CONCURRENCY", 4),
+        cache_enabled=_bool("CACHE_ENABLED", True),
+        cache_dir=_str("CACHE_DIR", "cache"),
         translation_prompt=_str("TRANSLATION_PROMPT", ""),
         glossary=_str("GLOSSARY", ""),
         demo_default=_bool("DEMO_MODE", False),

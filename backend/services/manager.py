@@ -12,6 +12,7 @@ from backend.services.demo import DemoSession
 from backend.services.session import Session
 from backend.services.video import VideoSession
 from backend.websocket.protocol import validate_hello
+from core.transcript.cache import TranslationCache
 from core.audio.segmenter import Segmenter
 from core.context.manager import ContextManager
 from core.pipeline.pipeline import TranslationPipeline
@@ -30,6 +31,7 @@ class SessionManager:
         self.settings = settings
         self.sessions: dict[str, Session | DemoSession | VideoSession] = {}
         # One cap for ALL caption sessions, so reconnects/tabs cannot multiply requests.
+        self.cache = TranslationCache(settings.cache_dir, settings.cache_enabled)
         self.translation_limiter = asyncio.Semaphore(max(1, settings.transcript_concurrency))
 
     def create(
@@ -66,6 +68,7 @@ class SessionManager:
                 batch_size=self.settings.transcript_batch_size,
                 concurrency=self.settings.transcript_concurrency,
                 limiter=self.translation_limiter,
+                cache=self.cache,
                 video_id=config.get("videoId"),
             )
             self.sessions[session_id] = session

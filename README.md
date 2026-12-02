@@ -4,14 +4,6 @@ Persian subtitles for YouTube videos, produced by an AI model — a Chrome exten
 
 **How it works (default "Captions" mode):**
 
-> **Tip: run the project behind a US IP address.**
-> Some AI services (for example Google AI Studio / Gemini) are not available in
-> every country, and YouTube may also behave differently by region. If you get
-> "location not supported" or similar errors, or requests fail unexpectedly,
-> connect through a VPN with a US IP address and restart the backend and the
-> browser. Use a system-wide VPN so both Chrome and the Python backend go
-> through it.
-
 1. You open a YouTube video and click **Start Translation**.
 2. The extension reads the video's captions from inside the YouTube page itself (so it works even where a server would be blocked by YouTube).
 3. The local backend translates the whole transcript, in batches, with an AI model of your choice.
@@ -113,6 +105,18 @@ Check the first log line: it prints the API address that is really in use. Healt
 
 Tip: enable **Demo mode** in the popup to test the overlay without any key.
 
+## Saved translations and `.srt` download
+
+Every finished translation is saved on your computer (the `cache/` folder next to the backend, one JSON file per video and language). Reopening the same video shows the subtitles instantly with no new API request, even after closing the tab; an interrupted translation resumes where it stopped.
+
+In the popup, open **Saved subtitles (.srt)** to:
+
+- download the Persian `.srt` (UTF-8) for any video player (VLC, MPC-HC, PotPlayer, ...). Name it like your video file so the player loads it automatically;
+- download a bilingual (English + Persian) `.srt`;
+- delete the saved translation, so the next Start translates that video again (for example after switching to a better model).
+
+Turn this off with `CACHE_ENABLED=false`; change the folder with `CACHE_DIR`. Timings come from the YouTube video, so the `.srt` matches a downloaded copy of the same video; a trimmed or different cut may need a manual offset in the player.
+
 ## Configuration
 
 Everything lives in `.env`; [`.env.example`](.env.example) documents every variable. The ones you will actually touch:
@@ -125,6 +129,7 @@ Everything lives in `.env`; [`.env.example`](.env.example) documents every varia
 | `AIROUTER_TRANSLATION_MODEL` | — | Optional: a different model just for translation |
 | `TRANSCRIPT_BATCH_SIZE` | `12` (template: `30`) | Subtitle lines per request. Bigger = fewer requests |
 | `TRANSCRIPT_CONCURRENCY` | `4` (template: `2`) | Requests in flight at once. Lower it to `1` if you see 429 |
+| `CACHE_ENABLED` / `CACHE_DIR` | `true` / `cache` | Save finished translations on disk (and allow `.srt` download) |
 | `PROVIDER_MAX_RETRIES` | `3` | Retries for network/server errors (not for 429) |
 | `GLOSSARY` | `Docker,Kubernetes,...` | Terms kept consistent / untranslated |
 | `SOURCE_LANGUAGE` / `TARGET_LANGUAGE` | `en` / `fa` | Default languages (the popup can override) |

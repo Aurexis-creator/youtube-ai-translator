@@ -31,6 +31,10 @@ const els = {
   testConn: $('#test-conn'),
   testResult: $('#test-result'),
   fontSizeValue: $('#font-size-value'),
+  dlSrt: $('#dl-srt'),
+  dlSrtBi: $('#dl-srt-bi'),
+  clearCache: $('#clear-cache'),
+  dlResult: $('#dl-result'),
 };
 
 let settings = { ...DEFAULT_SETTINGS };
@@ -226,6 +230,71 @@ async function testConnection() {
   }
 }
 
+/* ------------------------------------------------- saved subtitles (.srt) */
+
+function backendHttpBase() {
+  return settings.backendUrl.replace(/^ws(s?):\/\//, 'http$1://').replace(/\/ws\/?$/, '');
+}
+
+async function activeVideoId() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab && tab.url ? videoIdFromUrl(tab.url) : null;
+}
+
+async function downloadSubtitles(bilingual) {
+  els.dlResult.textContent = '';
+  const videoId = await activeVideoId();
+  if (!videoId) {
+    els.dlResult.textContent = 'Open a YouTube video tab first.';
+    return;
+  }
+  const lang = settings.targetLanguage || 'fa';
+  const url = `${backendHttpBase()}/api/subtitles/${encodeURIComponent(videoId)}?lang=${encodeURIComponent(lang)}` +
+    (bilingual ? '&bilingual=true' : '');
+  try {
+    const response = await fetch(url);
+    if (response.status === 404) {
+      els.dlResult.textContent = 'Nothing saved for this video yet: click Start Translation and let it finish.';
+      return;
+    }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const blob = await response.blob();
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `${videoId}.${lang}${bilingual ? '.bilingual' : ''}.srt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    els.dlResult.textContent = 'Downloaded. Keep the file name equal to your video file to auto-load it in the player.';
+  } catch (err) {
+    els.dlResult.textContent = `Could not download (${err.message}). Is the backend running?`;
+  }
+}
+
+async function clearSavedTranslation() {
+  els.dlResult.textContent = '';
+  const videoId = await activeVideoId();
+  if (!videoId) {
+    els.dlResult.textContent = 'Open a YouTube video tab first.';
+    return;
+  }
+  const lang = settings.targetLanguage || 'fa';
+  try {
+    const response = await fetch(
+      `${backendHttpBase()}/api/cache/${encodeURIComponent(videoId)}?lang=${encodeURIComponent(lang)}`,
+      { method: 'DELETE' },
+    );
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    els.dlResult.textContent = data.deleted
+      ? 'Saved translation deleted. The next Start translates this video again.'
+      : 'Nothing was saved for this video.';
+  } catch (err) {
+    els.dlResult.textContent = `Could not delete (${err.message}). Is the backend running?`;
+  }
+}
+
 /* ------------------------------------------------------------------ init */
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -242,6 +311,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   els.start.addEventListener('click', startTranslation);
   els.stop.addEventListener('click', stopTranslation);
   els.testConn.addEventListener('click', testConnection);
+  els.dlSrt.addEventListener('click', () => downloadSubtitles(false));
+  els.dlSrtBi.addEventListener('click', () => downloadSubtitles(true));
+  els.clearCache.addEventListener('click', clearSavedTranslation);
 
   chrome.runtime.onMessage.addListener((message) => {
     if (message && message.target === 'popup' && message.type === 'STATUS_UPDATE') {

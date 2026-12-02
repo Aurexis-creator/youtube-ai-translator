@@ -15,6 +15,7 @@ import logging
 import time
 
 from core.subtitles.ordering import SubtitleOrdering
+from core.transcript.cache import TranslationCache, cue_key
 from core.transcript.cues import Cue, extract_video_id, merge_cues
 from core.transcript.fetcher import TranscriptUnavailable, fetch_cues
 from core.transcript.translator import BatchFn, TranscriptTranslator
@@ -39,6 +40,7 @@ class VideoSession:
         batch_size: int = 12,
         concurrency: int = 4,
         limiter=None,
+        cache: TranslationCache | None = None,
         video_id: str | None = None,
         fetch=fetch_cues,
     ) -> None:
@@ -51,6 +53,7 @@ class VideoSession:
         self.batch_size = batch_size
         self.concurrency = concurrency
         self.limiter = limiter
+        self.cache = cache
         self._initial_video_id = video_id
         self._fetch = fetch
         self.created_at = time.time()
@@ -139,6 +142,7 @@ class VideoSession:
             await self._status("translating", f"{len(cues)} cues")
             total = len(cues)
             done_count = 0
+            translator_ref: list[TranscriptTranslator] = []
             await self._send({"type": "progress", "done": 0, "total": total})
 
             async def on_cue(cue: Cue, translated: str) -> None:
@@ -160,6 +164,8 @@ class VideoSession:
                 done_count += 1
                 if done_count % 5 == 0 or done_count == total:
                     await self._send({"type": "progress", "done": done_count, "total": total})
+                if self.cache and done_count % 100 == 0 and translator_ref:
+                    self._save_cache(cues, translator_ref[0])  # keep progress if we crash
 
             translator = TranscriptTranslator(
                 cues=cues,
@@ -172,14 +178,30 @@ class VideoSession:
                 limiter=self.limiter,
             )
             self.translator = translator
+            translator_ref.append(translator)
+            from_cache = 0
+            if self.cache:
+                known = self.cache.lookup(video_id, self.target_language)
+                for cue in cues:
+                    saved = known.get(cue_key(cue.start_ms, cue.text))
+                    if saved:
+                        translator.done[cue.index] = saved
+                        await on_cue(cue, saved)
+                        from_cache += 1
+                if from_cache:
+                    logger.info("video %s: %d/%d lines restored from cache", video_id, from_cache, total)
             translator.start(self.last_video_time_ms or 0.0)
-            await translator.wait()
+            try:
+                await translator.wait()
+            finally:  # also runs when cancelled (tab closed): keep partial work
+                self._save_cache(cues, translator)
             if translator.failed_batches:
                 reason = translator.fatal_error or f"{translator.failed_batches} batches"
                 await self._status("error", f"translation-failed: {reason}")
             else:
                 note = f", {translator.missing} lines missing" if translator.missing else ""
-                await self._status("subtitles-ready", f"{len(cues)} cues translated{note}")
+                origin = " (from saved translation)" if from_cache == len(cues) else ""
+                await self._status("subtitles-ready", f"{len(cues)} cues translated{note}{origin}")
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 - never kill the websocket
@@ -188,6 +210,16 @@ class VideoSession:
                 await self._status("error", "caption-session-failed")
             except Exception:  # noqa: BLE001
                 pass
+
+    def _save_cache(self, cues: list[Cue], translator: TranscriptTranslator) -> None:
+        if not self.cache or not self.video_id:
+            return
+        rows = [
+            (cue.start_ms, cue.end_ms, cue.text, translator.done[cue.index])
+            for cue in cues
+            if cue.index in translator.done
+        ]
+        self.cache.save(self.video_id, self.target_language, rows)
 
     # --------------------------------------------------------------- control
     def enqueue_audio(self, pcm: bytes, rate: float, video_time_ms: float | None) -> None:

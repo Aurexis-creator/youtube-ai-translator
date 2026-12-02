@@ -22,6 +22,21 @@
 
     <section id="error-box" class="error-box" hidden></section>
 
+    <details class="panel">
+      <summary>Saved subtitles (.srt)</summary>
+      <p class="hint">
+        Finished translations are saved on this computer (the backend's <code>cache</code> folder),
+        so reopening a video needs no new translation. Download the current video's subtitles
+        for any video player.
+      </p>
+      <div class="controls" style="margin-bottom: 6px;">
+        <button id="dl-srt" class="btn btn-ghost">Persian .srt</button>
+        <button id="dl-srt-bi" class="btn btn-ghost">English + Persian .srt</button>
+      </div>
+      <button id="clear-cache" class="btn btn-ghost" style="width: 100%;">Delete saved translation (translate again)</button>
+      <p id="dl-result" class="hint" role="status"></p>
+    </details>
+
     <details class="panel" open>
       <summary>Languages &amp; Providers</summary>
       <div class="field-grid">
